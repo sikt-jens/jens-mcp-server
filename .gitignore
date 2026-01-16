@@ -296,3 +296,6 @@ mlartifacts/
 
 # Generated client
 client/src/client/
+
+# Jens code
+jens_dev/

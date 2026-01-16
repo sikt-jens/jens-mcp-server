@@ -172,3 +172,317 @@ def load_tools(mcp_server):
     except Exception as e:
       print(f'❌ Error listing DBFS files: {str(e)}')
       return {'success': False, 'error': f'Error: {str(e)}', 'files': [], 'count': 0}
+
+  @mcp_server.tool
+  def list_jobs() -> dict:
+    """List all jobs in the Databricks workspace.
+
+    Returns:
+        Dictionary containing list of jobs with their details
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # List all jobs
+      jobs = []
+      for job in w.jobs.list():
+        # Get job type from settings
+        job_type = 'unknown'
+        if job.settings and job.settings.tasks:
+          first_task = job.settings.tasks[0]
+          if first_task.notebook_task:
+            job_type = 'notebook'
+          elif first_task.spark_python_task:
+            job_type = 'python'
+          elif first_task.spark_jar_task:
+            job_type = 'jar'
+          elif first_task.spark_submit_task:
+            job_type = 'spark_submit'
+          elif first_task.pipeline_task:
+            job_type = 'pipeline'
+
+        # Get schedule info
+        schedule = None
+        is_paused = False
+        if job.settings and job.settings.schedule:
+          schedule = job.settings.schedule.quartz_cron_expression
+          is_paused = job.settings.schedule.pause_status == 'PAUSED'
+
+        jobs.append(
+          {
+            'job_id': job.job_id,
+            'name': job.settings.name if job.settings else 'Unnamed',
+            'creator': job.creator_user_name,
+            'job_type': job_type,
+            'schedule': schedule,
+            'is_paused': is_paused,
+            'created_time': job.created_time,
+          }
+        )
+
+      return {
+        'success': True,
+        'jobs': jobs,
+        'count': len(jobs),
+        'message': f'Found {len(jobs)} job(s)',
+      }
+
+    except Exception as e:
+      print(f'❌ Error listing jobs: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}', 'jobs': [], 'count': 0}
+
+  @mcp_server.tool
+  def get_job_details(job_id: int) -> dict:
+    """Get detailed information about a specific job.
+
+    Args:
+        job_id: The ID of the job to retrieve
+
+    Returns:
+        Dictionary with detailed job information
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # Get job details
+      job = w.jobs.get(job_id=job_id)
+
+      # Extract task information
+      tasks = []
+      if job.settings and job.settings.tasks:
+        for task in job.settings.tasks:
+          task_info = {
+            'task_key': task.task_key,
+            'description': task.description,
+            'depends_on': [dep.task_key for dep in task.depends_on] if task.depends_on else [],
+          }
+
+          # Determine task type and details
+          if task.notebook_task:
+            task_info['type'] = 'notebook'
+            task_info['notebook_path'] = task.notebook_task.notebook_path
+          elif task.spark_python_task:
+            task_info['type'] = 'python'
+            task_info['python_file'] = task.spark_python_task.python_file
+          elif task.spark_jar_task:
+            task_info['type'] = 'jar'
+            task_info['main_class_name'] = task.spark_jar_task.main_class_name
+          elif task.pipeline_task:
+            task_info['type'] = 'pipeline'
+            task_info['pipeline_id'] = task.pipeline_task.pipeline_id
+
+          tasks.append(task_info)
+
+      # Get schedule info
+      schedule_info = None
+      if job.settings and job.settings.schedule:
+        schedule_info = {
+          'quartz_cron_expression': job.settings.schedule.quartz_cron_expression,
+          'timezone_id': job.settings.schedule.timezone_id,
+          'pause_status': job.settings.schedule.pause_status,
+        }
+
+      # Get email notifications
+      email_notifications = None
+      if job.settings and job.settings.email_notifications:
+        email_notifications = {
+          'on_start': job.settings.email_notifications.on_start,
+          'on_success': job.settings.email_notifications.on_success,
+          'on_failure': job.settings.email_notifications.on_failure,
+        }
+
+      return {
+        'success': True,
+        'job_id': job.job_id,
+        'name': job.settings.name if job.settings else 'Unnamed',
+        'creator': job.creator_user_name,
+        'created_time': job.created_time,
+        'tasks': tasks,
+        'schedule': schedule_info,
+        'email_notifications': email_notifications,
+        'max_concurrent_runs': job.settings.max_concurrent_runs if job.settings else None,
+        'timeout_seconds': job.settings.timeout_seconds if job.settings else None,
+      }
+
+    except Exception as e:
+      print(f'❌ Error getting job details: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}'}
+
+  @mcp_server.tool
+  def list_job_runs(job_id: int, limit: int = 25) -> dict:
+    """List recent runs for a specific job.
+
+    Args:
+        job_id: The ID of the job
+        limit: Maximum number of runs to return (default: 25)
+
+    Returns:
+        Dictionary with list of job runs
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # List job runs
+      runs = []
+      for run in w.jobs.list_runs(job_id=job_id, limit=limit):
+        run_info = {
+          'run_id': run.run_id,
+          'run_name': run.run_name,
+          'state': run.state.life_cycle_state.value if run.state else 'UNKNOWN',
+          'result_state': run.state.result_state.value if run.state and run.state.result_state else None,
+          'start_time': run.start_time,
+          'end_time': run.end_time,
+          'setup_duration': run.setup_duration,
+          'execution_duration': run.execution_duration,
+          'cleanup_duration': run.cleanup_duration,
+        }
+
+        # Calculate total duration if run is complete
+        if run.start_time and run.end_time:
+          run_info['total_duration_ms'] = run.end_time - run.start_time
+
+        runs.append(run_info)
+
+      return {
+        'success': True,
+        'job_id': job_id,
+        'runs': runs,
+        'count': len(runs),
+        'message': f'Found {len(runs)} run(s) for job {job_id}',
+      }
+
+    except Exception as e:
+      print(f'❌ Error listing job runs: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}', 'runs': [], 'count': 0}
+
+  @mcp_server.tool
+  def run_job(job_id: int, parameters: dict = None) -> dict:
+    """Trigger a job to run now.
+
+    Args:
+        job_id: The ID of the job to run
+        parameters: Optional dictionary of parameters to pass to the job
+
+    Returns:
+        Dictionary with run_id and status
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # Prepare parameters
+      notebook_params = parameters if parameters else {}
+
+      # Trigger job run
+      print(f'🚀 Triggering job {job_id} with parameters: {notebook_params}')
+      run = w.jobs.run_now(job_id=job_id, notebook_params=notebook_params)
+
+      return {
+        'success': True,
+        'run_id': run.run_id,
+        'job_id': job_id,
+        'message': f'Job {job_id} triggered successfully. Run ID: {run.run_id}',
+      }
+
+    except Exception as e:
+      print(f'❌ Error running job: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}'}
+
+  @mcp_server.tool
+  def get_job_run_output(run_id: int) -> dict:
+    """Get the output and logs from a specific job run.
+
+    Args:
+        run_id: The ID of the run
+
+    Returns:
+        Dictionary with run output, logs, and error information
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # Get run output
+      output = w.jobs.get_run_output(run_id=run_id)
+
+      # Get run details for additional context
+      run = w.jobs.get_run(run_id=run_id)
+
+      result = {
+        'success': True,
+        'run_id': run_id,
+        'state': run.state.life_cycle_state.value if run.state else 'UNKNOWN',
+        'result_state': run.state.result_state.value if run.state and run.state.result_state else None,
+      }
+
+      # Add logs if available
+      if output.logs:
+        result['logs'] = output.logs
+
+      # Add error information if run failed
+      if output.error:
+        result['error'] = output.error
+
+      # Add error trace if available
+      if output.error_trace:
+        result['error_trace'] = output.error_trace
+
+      # Add notebook output if available
+      if output.notebook_output:
+        result['notebook_output'] = {
+          'result': output.notebook_output.result,
+          'truncated': output.notebook_output.truncated,
+        }
+
+      # Add state message
+      if run.state and run.state.state_message:
+        result['state_message'] = run.state.state_message
+
+      return result
+
+    except Exception as e:
+      print(f'❌ Error getting job run output: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}'}
+
+  @mcp_server.tool
+  def cancel_job_run(run_id: int) -> dict:
+    """Cancel a currently running job.
+
+    Args:
+        run_id: The ID of the run to cancel
+
+    Returns:
+        Dictionary with cancellation status
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # Cancel the run
+      print(f'🛑 Cancelling run {run_id}')
+      w.jobs.cancel_run(run_id=run_id)
+
+      return {
+        'success': True,
+        'run_id': run_id,
+        'message': f'Run {run_id} cancellation requested',
+      }
+
+    except Exception as e:
+      print(f'❌ Error cancelling job run: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}'}
