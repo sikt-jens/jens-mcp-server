@@ -299,3 +299,9 @@ client/src/client/
 
 # Jens code
 jens_dev/
+
+# Tokens
+.env.local
+
+# Claude local settings
+.claude/settings.local.json
