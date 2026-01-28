@@ -5,6 +5,9 @@
 
 set -e
 
+# Fix Windows UTF-8 encoding for emoji characters
+export PYTHONIOENCODING=utf-8
+
 # Parse command line arguments
 VERBOSE=false
 if [[ "$1" == "--verbose" ]]; then

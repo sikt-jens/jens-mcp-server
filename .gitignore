@@ -304,4 +304,7 @@ jens_dev/
 .env.local
 
 # Claude local settings
-.claude/settings.local.json
+.claude/
+
+# Generated docs
+docs/

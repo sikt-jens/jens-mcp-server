@@ -20,7 +20,7 @@ This MCP (Model Context Protocol) server exposes Databricks workspace operations
 
 ---
 
-## MCP Tools (10 total)
+## MCP Tools (15 total)
 
 Tools are programmatic functions that can be called directly by Claude to perform Databricks operations.
 
@@ -134,6 +134,230 @@ List files and directories in DBFS (Databricks File System).
 ```
 
 **Use case:** Browse and explore DBFS file structure
+
+---
+
+### Unity Catalog Metadata Operations
+
+#### `list_catalogs()`
+List all Unity Catalog catalogs in the workspace.
+
+**Parameters:** None
+
+**Returns:**
+```json
+{
+  "success": true,
+  "catalogs": [
+    {
+      "name": "aimvp_dev_sikt",
+      "owner": "user@company.com",
+      "comment": "Development catalog for AI MVP",
+      "created_at": 1234567890,
+      "updated_at": 1234567890,
+      "metastore_id": "abc123"
+    }
+  ],
+  "count": 1,
+  "message": "Found 1 catalog(s)"
+}
+```
+
+**Use case:** Discover all accessible Unity Catalogs for data governance and exploration
+
+**Example:**
+```python
+catalogs = list_catalogs()
+print(f"Found {catalogs['count']} catalogs")
+for catalog in catalogs['catalogs']:
+    print(f"  - {catalog['name']} (Owner: {catalog['owner']})")
+```
+
+#### `list_schemas(catalog)`
+List all schemas within a Unity Catalog catalog.
+
+**Parameters:**
+- `catalog` (string, required): The name of the catalog
+
+**Returns:**
+```json
+{
+  "success": true,
+  "catalog": "aimvp_dev_sikt",
+  "schemas": [
+    {
+      "name": "bronze_openalex",
+      "catalog_name": "aimvp_dev_sikt",
+      "owner": "user@company.com",
+      "comment": "Bronze layer for OpenAlex data",
+      "created_at": 1234567890,
+      "updated_at": 1234567890,
+      "full_name": "aimvp_dev_sikt.bronze_openalex"
+    }
+  ],
+  "count": 1,
+  "message": "Found 1 schema(s) in catalog aimvp_dev_sikt"
+}
+```
+
+**Use case:** Browse catalog structure and discover available schemas
+
+**Example:**
+```python
+schemas = list_schemas(catalog="aimvp_dev_sikt")
+for schema in schemas['schemas']:
+    print(f"  - {schema['full_name']}")
+```
+
+#### `list_tables(catalog, schema, table_type)`
+List all tables and views in a Unity Catalog schema.
+
+**Parameters:**
+- `catalog` (string, required): The name of the catalog
+- `schema` (string, required): The name of the schema
+- `table_type` (string, optional): Filter by table type (TABLE, VIEW, EXTERNAL, MANAGED)
+
+**Returns:**
+```json
+{
+  "success": true,
+  "catalog": "aimvp_dev_sikt",
+  "schema": "bronze_openalex",
+  "tables": [
+    {
+      "name": "authors",
+      "catalog_name": "aimvp_dev_sikt",
+      "schema_name": "bronze_openalex",
+      "full_name": "aimvp_dev_sikt.bronze_openalex.authors",
+      "table_type": "MANAGED",
+      "data_source_format": "DELTA",
+      "owner": "user@company.com",
+      "comment": "OpenAlex Authors data",
+      "created_at": 1234567890,
+      "updated_at": 1234567890,
+      "storage_location": "s3://bucket/path"
+    }
+  ],
+  "count": 1,
+  "message": "Found 1 table(s) in aimvp_dev_sikt.bronze_openalex"
+}
+```
+
+**Use case:** Discover tables in a schema, optionally filtered by type
+
+**Example:**
+```python
+# List all tables
+tables = list_tables(catalog="aimvp_dev_sikt", schema="bronze_openalex")
+
+# List only managed tables
+managed = list_tables(
+    catalog="aimvp_dev_sikt",
+    schema="bronze_openalex",
+    table_type="MANAGED"
+)
+```
+
+#### `get_table_metadata(catalog, schema, table)`
+Get detailed metadata for a specific Unity Catalog table including all columns.
+
+**Parameters:**
+- `catalog` (string, required): The name of the catalog
+- `schema` (string, required): The name of the schema
+- `table` (string, required): The name of the table
+
+**Returns:**
+```json
+{
+  "success": true,
+  "metadata": {
+    "name": "authors",
+    "catalog_name": "aimvp_dev_sikt",
+    "schema_name": "bronze_openalex",
+    "full_name": "aimvp_dev_sikt.bronze_openalex.authors",
+    "table_type": "MANAGED",
+    "data_source_format": "DELTA",
+    "owner": "user@company.com",
+    "comment": "OpenAlex Authors data",
+    "created_at": 1234567890,
+    "updated_at": 1234567890,
+    "storage_location": "s3://bucket/path",
+    "columns": [
+      {
+        "name": "id",
+        "type_name": "string",
+        "type_text": "string",
+        "position": 0,
+        "nullable": true,
+        "comment": "Unique identifier"
+      }
+    ],
+    "column_count": 9,
+    "properties": {}
+  },
+  "message": "Retrieved metadata for aimvp_dev_sikt.bronze_openalex.authors"
+}
+```
+
+**Use case:** Understand table structure, column definitions, and data types before querying
+
+**Example:**
+```python
+metadata = get_table_metadata(
+    catalog="aimvp_dev_sikt",
+    schema="bronze_openalex",
+    table="authors"
+)
+print(f"Table: {metadata['metadata']['full_name']}")
+print(f"Columns: {metadata['metadata']['column_count']}")
+for col in metadata['metadata']['columns']:
+    print(f"  - {col['name']}: {col['type_text']}")
+```
+
+#### `search_tables(query, catalog)`
+Search for tables and views by name or description across Unity Catalogs.
+
+**Parameters:**
+- `query` (string, required): Search query to match against table names and comments
+- `catalog` (string, optional): Limit search to specific catalog
+
+**Returns:**
+```json
+{
+  "success": true,
+  "query": "author",
+  "search_scope": "all catalogs",
+  "tables": [
+    {
+      "name": "authors",
+      "full_name": "aimvp_dev_sikt.bronze_openalex.authors",
+      "catalog_name": "aimvp_dev_sikt",
+      "schema_name": "bronze_openalex",
+      "table_type": "MANAGED",
+      "owner": "user@company.com",
+      "comment": "OpenAlex Authors data",
+      "match_reason": "name"
+    }
+  ],
+  "count": 1,
+  "message": "Found 1 table(s) matching \"author\" in all catalogs"
+}
+```
+
+**Use case:** Find tables by keyword across entire data catalog without knowing exact location
+
+**Example:**
+```python
+# Search across all catalogs
+results = search_tables(query="author")
+
+# Search within specific catalog
+results = search_tables(query="author", catalog="aimvp_dev_sikt")
+
+# Process results
+for table in results['tables']:
+    print(f"{table['full_name']} - matched {table['match_reason']}")
+```
 
 ---
 
@@ -469,7 +693,34 @@ This configures the MCP server name visible to Claude Code.
 
 ## Usage Examples
 
-### Example 1: List and Run a Job
+### Example 1: Discover and Explore Data in Unity Catalog
+```python
+# 1. List all catalogs
+catalogs = list_catalogs()
+# Returns: {"success": true, "catalogs": [...], "count": 4}
+
+# 2. Browse schemas in a catalog
+schemas = list_schemas(catalog="aimvp_dev_sikt")
+# Returns: {"success": true, "schemas": [...], "count": 5}
+
+# 3. List tables in a schema
+tables = list_tables(catalog="aimvp_dev_sikt", schema="bronze_openalex")
+# Returns: {"success": true, "tables": [...], "count": 9}
+
+# 4. Get detailed table metadata
+metadata = get_table_metadata(
+    catalog="aimvp_dev_sikt",
+    schema="bronze_openalex",
+    table="authors"
+)
+# Returns: Complete table structure with all columns
+
+# 5. Search for tables across all catalogs
+results = search_tables(query="author")
+# Returns: All tables with "author" in name or description
+```
+
+### Example 2: List and Run a Job
 ```python
 # 1. List all jobs
 result = list_jobs()
@@ -488,7 +739,7 @@ output = get_job_run_output(run_id=789)
 # Returns: Logs and results
 ```
 
-### Example 2: Query Data
+### Example 3: Query Data
 ```python
 # 1. List available warehouses
 warehouses = list_warehouses()
@@ -504,7 +755,7 @@ result = execute_dbsql(
 # Returns: {"success": true, "data": {"rows": [{"total": 1000}]}}
 ```
 
-### Example 3: Interactive Jobs Management
+### Example 4: Interactive Jobs Management
 ```bash
 # User invokes slash command
 /jobs_manager
@@ -523,10 +774,13 @@ result = execute_dbsql(
 ### Code Structure
 
 **Tools Implementation:** `server/tools.py`
-- All 10 tools registered with `@mcp_server.tool` decorator
+- All 15 tools registered with `@mcp_server.tool` decorator
 - Uses Databricks SDK `WorkspaceClient` for API calls
+- Unity Catalog tools use `w.catalogs`, `w.schemas`, `w.tables` APIs
+- Jobs tools use `w.jobs` APIs
+- SQL tools use `w.statement_execution` and `w.warehouses` APIs
 - Error handling with try/except blocks
-- Returns structured JSON responses
+- Returns structured JSON responses with `success`, `data`, and `count` fields
 
 **Prompts Loading:** `server/prompts.py`
 - Dynamically loads all `.md` files from `prompts/` directory
@@ -575,19 +829,26 @@ result = execute_dbsql(
 ### Adding New Tools
 
 1. Open `server/tools.py`
-2. Add new function with `@mcp_server.tool` decorator:
+2. Add new function with `@mcp_server.tool` decorator within `load_tools()`:
    ```python
    @mcp_server.tool
    def my_new_tool(param: str) -> dict:
        """Tool description for Claude."""
        try:
-           # Implementation
+           w = WorkspaceClient(
+               host=os.environ.get('DATABRICKS_HOST'),
+               token=os.environ.get('DATABRICKS_TOKEN')
+           )
+           # Implementation using Databricks SDK
+           result = w.some_api.operation()
            return {"success": True, "data": result}
        except Exception as e:
+           print(f'Error in my_new_tool: {str(e)}')
            return {"success": False, "error": str(e)}
    ```
-3. Test locally with `./watch.sh`
-4. Deploy with `./deploy.sh`
+3. Test locally: `uv run python claude_scripts/test_unity_catalog_tools.py`
+4. Start server: `uv run python -m uvicorn server.app:app --host 0.0.0.0 --port 8000`
+5. Deploy with `./deploy.sh`
 
 ### Adding New Prompts
 
@@ -623,6 +884,9 @@ command-to-run
 This MCP server provides comprehensive Databricks workspace management capabilities:
 
 **Core Capabilities:**
+- ✅ **Unity Catalog Data Discovery** - Browse catalogs, schemas, tables, and metadata (NEW!)
+- ✅ **Table Search** - Find tables by name or description across all catalogs (NEW!)
+- ✅ **Schema Inspection** - View complete table structures with column definitions (NEW!)
 - ✅ SQL query execution on warehouses
 - ✅ Complete jobs lifecycle management (list, detail, run, monitor, cancel)
 - ✅ DBFS file system browsing
@@ -632,12 +896,24 @@ This MCP server provides comprehensive Databricks workspace management capabilit
 
 **Best For:**
 - Data engineers managing Databricks jobs
-- Analysts querying Databricks data
+- Data analysts discovering and querying Databricks data
+- Data governance teams exploring Unity Catalog
 - Developers building Databricks apps
 - DevOps monitoring job execution
+- Anyone needing to understand their data catalog structure
+
+**Key Features:**
+- 15 total tools (5 Unity Catalog, 6 Jobs, 2 SQL, 1 DBFS, 1 Health)
+- 5 interactive prompts for guided workflows
+- Full Unity Catalog metadata exploration
+- Comprehensive job management
+- Real-time query execution
 
 **Deployment:**
 - Runs as Databricks App at: https://jens-mcp-server-2934713455113274.aws.databricksapps.com
 - Accessible via Claude Code MCP integration
 - OAuth authentication for web access
 - PAT authentication for programmatic access
+
+**Recent Updates:**
+- 2026-01-22: Added 5 Unity Catalog metadata tools for data discovery

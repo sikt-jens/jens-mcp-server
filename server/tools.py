@@ -486,3 +486,284 @@ def load_tools(mcp_server):
     except Exception as e:
       print(f'❌ Error cancelling job run: {str(e)}')
       return {'success': False, 'error': f'Error: {str(e)}'}
+
+  # Unity Catalog Metadata Tools
+  @mcp_server.tool
+  def list_catalogs() -> dict:
+    """List all Unity Catalog catalogs in the workspace.
+
+    Returns:
+        Dictionary containing list of catalogs with their details
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # List all catalogs
+      catalogs = []
+      for catalog in w.catalogs.list():
+        catalogs.append(
+          {
+            'name': catalog.name,
+            'owner': catalog.owner,
+            'comment': catalog.comment or '',
+            'created_at': catalog.created_at,
+            'updated_at': catalog.updated_at,
+            'metastore_id': catalog.metastore_id if hasattr(catalog, 'metastore_id') else None,
+          }
+        )
+
+      return {
+        'success': True,
+        'catalogs': catalogs,
+        'count': len(catalogs),
+        'message': f'Found {len(catalogs)} catalog(s)',
+      }
+
+    except Exception as e:
+      print(f'Error listing catalogs: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}', 'catalogs': [], 'count': 0}
+
+  @mcp_server.tool
+  def list_schemas(catalog: str) -> dict:
+    """List all schemas in a Unity Catalog catalog.
+
+    Args:
+        catalog: The name of the catalog
+
+    Returns:
+        Dictionary containing list of schemas with their details
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # List schemas in the catalog
+      schemas = []
+      for schema in w.schemas.list(catalog_name=catalog):
+        schemas.append(
+          {
+            'name': schema.name,
+            'catalog_name': schema.catalog_name,
+            'owner': schema.owner,
+            'comment': schema.comment or '',
+            'created_at': schema.created_at,
+            'updated_at': schema.updated_at,
+            'full_name': schema.full_name,
+          }
+        )
+
+      return {
+        'success': True,
+        'catalog': catalog,
+        'schemas': schemas,
+        'count': len(schemas),
+        'message': f'Found {len(schemas)} schema(s) in catalog {catalog}',
+      }
+
+    except Exception as e:
+      print(f'Error listing schemas: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}', 'schemas': [], 'count': 0}
+
+  @mcp_server.tool
+  def list_tables(catalog: str, schema: str, table_type: str = None) -> dict:
+    """List all tables and views in a Unity Catalog schema.
+
+    Args:
+        catalog: The name of the catalog
+        schema: The name of the schema
+        table_type: Optional filter by table type (TABLE, VIEW, EXTERNAL, MANAGED)
+
+    Returns:
+        Dictionary containing list of tables with their details
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # List tables in the schema
+      tables = []
+      full_schema_name = f'{catalog}.{schema}'
+      for table in w.tables.list(catalog_name=catalog, schema_name=schema):
+        # Filter by table type if specified
+        if table_type and table.table_type != table_type:
+          continue
+
+        tables.append(
+          {
+            'name': table.name,
+            'catalog_name': table.catalog_name,
+            'schema_name': table.schema_name,
+            'full_name': table.full_name,
+            'table_type': table.table_type.value if table.table_type else 'UNKNOWN',
+            'data_source_format': table.data_source_format.value if table.data_source_format else None,
+            'owner': table.owner,
+            'comment': table.comment or '',
+            'created_at': table.created_at,
+            'updated_at': table.updated_at,
+            'storage_location': table.storage_location if hasattr(table, 'storage_location') else None,
+          }
+        )
+
+      filter_msg = f" (filtered by type: {table_type})" if table_type else ""
+      return {
+        'success': True,
+        'catalog': catalog,
+        'schema': schema,
+        'tables': tables,
+        'count': len(tables),
+        'message': f'Found {len(tables)} table(s) in {full_schema_name}{filter_msg}',
+      }
+
+    except Exception as e:
+      print(f'Error listing tables: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}', 'tables': [], 'count': 0}
+
+  @mcp_server.tool
+  def get_table_metadata(catalog: str, schema: str, table: str) -> dict:
+    """Get detailed metadata for a specific Unity Catalog table.
+
+    Args:
+        catalog: The name of the catalog
+        schema: The name of the schema
+        table: The name of the table
+
+    Returns:
+        Dictionary with detailed table metadata including columns
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      # Get table metadata
+      full_name = f'{catalog}.{schema}.{table}'
+      table_info = w.tables.get(full_name=full_name)
+
+      # Extract column information
+      columns = []
+      if table_info.columns:
+        for col in table_info.columns:
+          columns.append(
+            {
+              'name': col.name,
+              'type_name': col.type_name.value if col.type_name else col.type_text,
+              'type_text': col.type_text,
+              'position': col.position,
+              'nullable': col.nullable if hasattr(col, 'nullable') else None,
+              'comment': col.comment or '',
+            }
+          )
+
+      # Build response
+      metadata = {
+        'name': table_info.name,
+        'catalog_name': table_info.catalog_name,
+        'schema_name': table_info.schema_name,
+        'full_name': table_info.full_name,
+        'table_type': table_info.table_type.value if table_info.table_type else 'UNKNOWN',
+        'data_source_format': table_info.data_source_format.value if table_info.data_source_format else None,
+        'owner': table_info.owner,
+        'comment': table_info.comment or '',
+        'created_at': table_info.created_at,
+        'updated_at': table_info.updated_at,
+        'storage_location': table_info.storage_location if hasattr(table_info, 'storage_location') else None,
+        'columns': columns,
+        'column_count': len(columns),
+      }
+
+      # Add properties if available
+      if hasattr(table_info, 'properties') and table_info.properties:
+        metadata['properties'] = table_info.properties
+
+      return {
+        'success': True,
+        'metadata': metadata,
+        'message': f'Retrieved metadata for {full_name}',
+      }
+
+    except Exception as e:
+      print(f'Error getting table metadata: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}'}
+
+  @mcp_server.tool
+  def search_tables(query: str, catalog: str = None) -> dict:
+    """Search for tables and views by name or description across catalogs.
+
+    Args:
+        query: Search query to match against table names and comments
+        catalog: Optional catalog to limit search scope
+
+    Returns:
+        Dictionary containing matching tables
+    """
+    try:
+      # Initialize Databricks SDK
+      w = WorkspaceClient(
+        host=os.environ.get('DATABRICKS_HOST'), token=os.environ.get('DATABRICKS_TOKEN')
+      )
+
+      matching_tables = []
+      query_lower = query.lower()
+
+      # Determine which catalogs to search
+      catalogs_to_search = []
+      if catalog:
+        catalogs_to_search = [catalog]
+      else:
+        # Search all catalogs
+        for cat in w.catalogs.list():
+          catalogs_to_search.append(cat.name)
+
+      # Search through catalogs
+      for cat_name in catalogs_to_search:
+        try:
+          # List schemas in catalog
+          for schema in w.schemas.list(catalog_name=cat_name):
+            try:
+              # List tables in schema
+              for table in w.tables.list(catalog_name=cat_name, schema_name=schema.name):
+                # Check if query matches table name or comment
+                name_match = query_lower in table.name.lower()
+                comment_match = table.comment and query_lower in table.comment.lower()
+
+                if name_match or comment_match:
+                  matching_tables.append(
+                    {
+                      'name': table.name,
+                      'full_name': table.full_name,
+                      'catalog_name': table.catalog_name,
+                      'schema_name': table.schema_name,
+                      'table_type': table.table_type.value if table.table_type else 'UNKNOWN',
+                      'owner': table.owner,
+                      'comment': table.comment or '',
+                      'match_reason': 'name' if name_match else 'comment',
+                    }
+                  )
+            except Exception:
+              # Skip schemas we don't have access to
+              continue
+        except Exception:
+          # Skip catalogs we don't have access to
+          continue
+
+      search_scope = f"catalog {catalog}" if catalog else "all catalogs"
+      return {
+        'success': True,
+        'query': query,
+        'search_scope': search_scope,
+        'tables': matching_tables,
+        'count': len(matching_tables),
+        'message': f'Found {len(matching_tables)} table(s) matching "{query}" in {search_scope}',
+      }
+
+    except Exception as e:
+      print(f'Error searching tables: {str(e)}')
+      return {'success': False, 'error': f'Error: {str(e)}', 'tables': [], 'count': 0}
